@@ -1,9 +1,9 @@
 /* Cho trang chạy khi không có mạng. Đổi BAN mỗi lần sửa mã để máy tải bản mới. */
-const BAN = 'nhap-quan-v1';
+const BAN = 'nhap-quan-v2';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'truong.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(BAN).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(BAN).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== BAN).map(k => caches.delete(k)))).then(() => self.clients.claim()));

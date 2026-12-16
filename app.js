@@ -3,7 +3,7 @@
    Lưu trong điện thoại (IndexedDB) → bấm Lưu → gửi lên Google Drive qua Apps Script.
    Không có dữ liệu, link hay mã bí mật nào nằm trong mã nguồn. */
 
-const PHIEN_BAN = '1.0';
+const PHIEN_BAN = '1.1';
 
 /* ================= Tiện ích chung ================= */
 const $ = (sel, goc = document) => goc.querySelector(sel);
@@ -357,8 +357,9 @@ function veLoc() {
 const TEN_TAB = { info: 'Thông tin quán', directions: 'Chỉ đường', price: 'Đơn giá', other: 'Khác' };
 const dsTab = s => (laRutGon(s) ? ['info', 'directions', 'other'] : ['info', 'directions', 'price', 'other']);
 
-function moQuan(r) {
-  S.rec = r; S.tab = 'info'; S.lsAll = false;
+function moQuan(r, tab = 'info') {
+  S.rec = r; S.tab = tab; S.lsAll = false;
+  localStorage.setItem('quan-dang-mo', r.uid);
   di('edit');
 }
 function taoQuanMoi() {
@@ -372,7 +373,7 @@ function quanTrong(s) {
 function roiQuan() {
   const r = S.rec; if (!r) return;
   clearTimeout(henLuu);
-  if (r.meta.sync === 'new' && quanTrong(r.shop)) {
+  if (r.meta.sync === 'new' && quanTrong(r.shop) && !r.meta.viTriCho) {
     S.shops = S.shops.filter(x => x !== r);
     dbDel('shops', r.uid).catch(() => {});
   } else {
@@ -485,10 +486,12 @@ function tabThongTin(s) {
 
 function tabChiDuong(s) {
   const L = s.location, c = CAT(s.category);
-  const gps = L ? `<div class="gps"><b>✓ ${L.lat}, ${L.lng}</b>Sai số khoảng ${L.accuracy} m · lấy lúc ${ngayGio(L.at)}
-      <div class="n"><a class="nut n2" href="https://www.google.com/maps?q=${L.lat},${L.lng}" target="_blank" rel="noopener">Mở Google Map</a><button class="nut n3" data-act="gps">Lấy lại</button></div></div>`
-    : `<div class="gps chua"><b>Chưa lấy vị trí</b>Đứng tại quán rồi bấm nút dưới.
-      <div class="n"><button class="nut n1" data-act="gps">📍 Lấy vị trí tại đây</button></div></div>`;
+  const cho = S.rec.meta.viTriCho ? '<div class="cho-vt">⏳ Đang chờ đọc vị trí từ link Google Maps đã chia sẻ</div>' : '';
+  const dan = '<button class="nut n3 dan-vt" data-act="dan-vt">📋 Dán vị trí từ Google Maps</button>';
+  const gps = L ? `<div class="gps"><b>✓ ${L.lat}, ${L.lng}</b>${L.source === 'map' ? 'Lấy từ Google Maps' : `GPS · sai số khoảng ${L.accuracy} m`} · lúc ${ngayGio(L.at)}${cho}
+      <div class="n"><a class="nut n2" href="https://www.google.com/maps?q=${L.lat},${L.lng}" target="_blank" rel="noopener">Mở Google Map</a><button class="nut n3" data-act="gps">Lấy lại GPS</button></div>${dan}</div>`
+    : `<div class="gps chua"><b>Chưa lấy vị trí</b>Đứng tại quán rồi bấm nút dưới, hoặc dán vị trí từ Google Maps.${cho}
+      <div class="n"><button class="nut n1" data-act="gps">📍 Lấy vị trí tại đây</button></div>${dan}</div>`;
   const bon = DIRECTION_PHOTOS.map(d => {
     const p = s.directionPhotos[d.key];
     return p ? `<button class="anh" style="${nenAnh(p.id)}" data-act="anh" data-g="dir:${d.key}" data-id="${p.id}"><em>${esc(d.name)}</em></button>`
@@ -630,7 +633,7 @@ function layViTri() {
     bao('Đang lấy vị trí…', 20000);
     navigator.geolocation.getCurrentPosition(p => {
       if (!S.rec) return ok(false);
-      S.rec.shop.location = { lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6), accuracy: Math.round(p.coords.accuracy), at: bayGio() };
+      S.rec.shop.location = { lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6), accuracy: Math.round(p.coords.accuracy), source: 'gps', at: bayGio() };
       daSua(); bao('Đã lấy vị trí · sai số khoảng ' + Math.round(p.coords.accuracy) + ' m');
       if (S.tab === 'directions') veLai();
       ok(true);
@@ -639,6 +642,133 @@ function layViTri() {
       ok(false);
     }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
   });
+}
+
+/* ================= Vị trí từ Google Maps ================= */
+const HUE = { lat: 16.4637, lng: 107.5909 };
+function cachHue(v) {
+  const R = 6371, r = x => x * Math.PI / 180;
+  const a = Math.sin(r(v.lat - HUE.lat) / 2) ** 2 + Math.cos(r(HUE.lat)) * Math.cos(r(v.lat)) * Math.sin(r(v.lng - HUE.lng) / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(a)));
+}
+function docToaDo(t) {
+  t = String(t || '');
+  try { t = decodeURIComponent(t); } catch { /* giữ nguyên */ }
+  t = t.replace(/\+/g, ' ');
+  const mau = [
+    /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,
+    /[?&](?:q|query|ll|destination|center)=(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/,
+    /\/(?:search|place|dir)\/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/,
+    /@(-?\d+\.\d+),(-?\d+\.\d+)/,
+    /(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})/,
+  ];
+  for (const m of mau) {
+    const k = t.match(m);
+    if (!k) continue;
+    const lat = +k[1], lng = +k[2];
+    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat: +lat.toFixed(6), lng: +lng.toFixed(6) };
+  }
+  return null;
+}
+const timLinkMaps = t => (String(t || '').match(/https:\/\/\S+/g) || []).find(u => /goo\.gl\/|google\.[a-z.]+\/maps|maps\.google\./.test(u)) || null;
+function loiCho(chu, link) { const e = new Error(chu); e.link = link; return e; }
+async function docViTri(text) {
+  let vt = docToaDo(text);
+  if (vt) return vt;
+  const link = timLinkMaps(text);
+  if (!link) throw new Error('Không thấy tọa độ hay link Google Maps trong nội dung này.');
+  if (!S.settings.url || !S.settings.secret) throw loiCho('Chưa nối Google Drive nên chưa đọc được link này.', link);
+  if (!navigator.onLine) throw loiCho('Không có mạng.', link);
+  let j;
+  try { j = await goiDrive({ action: 'resolveLink', url: link }); } catch (e) {
+    if (/Yêu cầu không rõ/.test(e.message)) throw new Error('Apps Script chưa cập nhật bản mới. Xem mục "Khi Claude gửi bản mã mới" trong hướng dẫn.');
+    if (/Không có mạng|Không gọi được/.test(e.message)) throw loiCho(e.message, link);
+    throw e;
+  }
+  vt = docToaDo(j.url);
+  if (!vt) throw new Error('Link này không có vị trí. Nhấn giữ để thả ghim đúng chỗ quán rồi chia sẻ lại.');
+  return vt;
+}
+async function hoiNeuXa(vt) {
+  const km = cachHue(vt);
+  return km <= 150 || hoi({ tieu: `Vị trí cách Huế khoảng ${km} km`, chu: 'Có thể chép nhầm. Vẫn dùng vị trí này?', co: 'Vẫn dùng' });
+}
+const viTriMap = vt => ({ lat: vt.lat, lng: vt.lng, accuracy: null, source: 'map', at: bayGio() });
+
+async function moDanViTri() {
+  let san = '';
+  try { const t = await navigator.clipboard.readText(); if (docToaDo(t) || timLinkMaps(t)) san = t; } catch { /* không đọc được bộ nhớ tạm */ }
+  moTo(`<h4>Dán vị trí từ Google Maps</h4>
+    <p class="nho">Trong Google Maps: nhấn giữ đúng chỗ quán để thả ghim → chạm dòng tọa độ trên ô tìm kiếm để chép (hoặc Chia sẻ → Sao chép đường liên kết). Rồi dán vào đây.</p>
+    <textarea class="o" id="dan-vt" rows="2" placeholder="16.472183, 107.588941 hoặc link Google Maps">${esc(san)}</textarea>
+    <div id="kq-vt"></div>
+    <div class="hai" style="margin-top:12px"><button class="nut n3" data-act="dong-to">Thôi</button><button class="nut n1" data-act="dan-vt-ok">Dùng vị trí này</button></div>`);
+}
+async function xacNhanDanViTri() {
+  const t = $('#dan-vt').value.trim(), o = $('#kq-vt'), r = S.rec;
+  if (!t) { o.innerHTML = '<div class="ok loi">Chưa dán gì.</div>'; return; }
+  o.innerHTML = '<div class="ok">Đang đọc…</div>';
+  let vt;
+  try { vt = await docViTri(t); } catch (e) {
+    if (!e.link) { o.innerHTML = `<div class="ok loi">${esc(e.message)}</div>`; return; }
+    r.meta.viTriCho = e.link; daSua(); dongTo(); veLai();
+    return bao(e.message + ' Trang sẽ tự đọc khi có mạng và đã nối Drive.', 5000);
+  }
+  dongToCb = null; dongTo();
+  if (!await hoiNeuXa(vt)) return veLai();
+  r.shop.location = viTriMap(vt); r.meta.viTriCho = '';
+  daSua(); await veLai();
+  bao('Đã cập nhật vị trí. Bấm Lưu để gửi lên Drive.', 3500);
+}
+
+/* Nhận vị trí chia sẻ từ Google Maps (trang đã cài ra màn hình chính, Android) */
+let CHIA_SE = null;
+async function nhanChiaSe(text) {
+  let vt = null, cho = '';
+  bao('Đang đọc vị trí…', 20000);
+  try { vt = await docViTri(text); $('#bao').hidden = true; } catch (e) {
+    if (!e.link) return bao(e.message, 6000);
+    cho = e.link; bao(e.message + ' Trang sẽ tự đọc sau.', 4000);
+  }
+  if (vt && !await hoiNeuXa(vt)) return;
+  CHIA_SE = { vt, cho };
+  moChonQuanVT();
+}
+function moChonQuanVT() {
+  const { vt } = CHIA_SE, dangMo = localStorage.getItem('quan-dang-mo');
+  const ds = S.shops.filter(r => !r.shop.archived)
+    .sort((a, b) => (b.uid === dangMo) - (a.uid === dangMo) || (b.meta.touchedAt || b.shop.updatedAt).localeCompare(a.meta.touchedAt || a.shop.updatedAt));
+  moTo(`<h4>Gán vị trí này cho quán nào?</h4>
+    <p class="nho">${vt ? `📍 ${vt.lat}, ${vt.lng}` : '⏳ Link Google Maps, sẽ đọc khi có mạng'}</p>
+    <button class="radio" data-act="vt-quan-moi"><i></i>＋ Quán mới</button>
+    <div class="ds-chon">${ds.map(r => `<button data-act="vt-quan" data-uid="${r.uid}"><span>${esc(r.shop.name || 'Quán chưa có tên')}${r.uid === dangMo ? ' <small>· đang nhập</small>' : ''}</span><small>${r.shop.location ? 'đã có vị trí' : 'chưa có vị trí'}</small></button>`).join('')}</div>`,
+  { khiDong: () => { CHIA_SE = null; } });
+}
+async function ganChiaSe(r) {
+  const { vt, cho } = CHIA_SE; CHIA_SE = null;
+  dongToCb = null; dongTo();
+  if (vt) { r.shop.location = viTriMap(vt); r.meta.viTriCho = ''; } else r.meta.viTriCho = cho;
+  r.meta.dirty = true; r.meta.touchedAt = bayGio();
+  await dbPut('shops', r).catch(loiBoNho);
+  moQuan(r, r.meta.sync === 'new' && !r.shop.name ? 'info' : 'directions');
+  bao(vt ? 'Đã cập nhật vị trí. Bấm Lưu để gửi lên Drive.' : 'Đã ghi link, sẽ đọc vị trí khi có mạng.', 3500);
+}
+let DANG_DOC_CHO = false;
+async function docViTriCho() {
+  if (DANG_DOC_CHO || !navigator.onLine || !S.settings.url) return;
+  DANG_DOC_CHO = true;
+  for (const r of S.shops.filter(x => x.meta.viTriCho)) {
+    try {
+      const vt = await docViTri(r.meta.viTriCho);
+      r.shop.location = viTriMap(vt); r.meta.viTriCho = ''; r.meta.dirty = true; r.meta.touchedAt = bayGio();
+      await dbPut('shops', r);
+      bao(`Đã đọc vị trí cho “${r.shop.name || 'quán chưa có tên'}”. Bấm Lưu để gửi.`, 3500);
+      if (S.rec === r && S.tab === 'directions') veLai(); else if (S.view === 'list') veLai();
+    } catch (e) {
+      if (!e.link) { r.meta.viTriCho = ''; await dbPut('shops', r); bao(e.message, 5000); }
+    }
+  }
+  DANG_DOC_CHO = false;
 }
 
 /* ================= Lưu ================= */
@@ -827,7 +957,7 @@ async function dongBo() {
   if (sy.again) { sy.again = false; if (!sy.error) dongBo(); }
   else if (!sy.error && ds.length) bao(`Đã gửi ${ds.length} quán lên Drive`);
 }
-window.addEventListener('online', () => { S.sync.error = ''; dongBo(); });
+window.addEventListener('online', () => { S.sync.error = ''; dongBo(); docViTriCho(); });
 window.addEventListener('offline', capNhatBanner);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') dongBo(); });
 setInterval(() => { if (!S.sync.error) dongBo(); }, 60000);
@@ -873,7 +1003,7 @@ async function ketNoi() {
     S.sync.error = '';
     await veLai();
     $('#kq-ket-noi').innerHTML = '<div class="ok">✓ Đã kết nối · thư mục “Du lieu quan Hue”</div>';
-    dongBo();
+    dongBo(); docViTriCho();
   } catch (e) {
     o.innerHTML = `<div class="ok loi">${esc(e.message)}</div>`;
   }
@@ -1162,6 +1292,14 @@ document.addEventListener('click', async e => {
       daSua(); return veLai();
     }
     case 'gps': return layViTri();
+    case 'dan-vt': return moDanViTri();
+    case 'dan-vt-ok': return xacNhanDanViTri();
+    case 'vt-quan': return ganChiaSe(S.shops.find(x => x.uid === d.uid));
+    case 'vt-quan-moi': {
+      const moi = { uid: rid(10), shop: shopMoi(), meta: { sync: 'new', dirty: true, saved: null, sentPhotos: [], blobIds: [], touchedAt: bayGio() } };
+      S.shops.push(moi);
+      return ganChiaSe(moi);
+    }
     case 'luu-tru': return moLuuTru();
     case 'ly-do': LUU_TRU.reason = d.k; LUU_TRU.note = $('#ly-do-ghi')?.value || ''; return moLuuTru();
     case 'luu-tru-ok': return xacNhanLuuTru();
@@ -1282,10 +1420,14 @@ async function batDau() {
   try { Object.assign(S.filter, JSON.parse(localStorage.getItem('nhap-loc') || '{}')); } catch { /* bỏ qua */ }
   S.filter.cats = S.filter.cats.filter(k => CAT(k));
   S.filter.subs = S.filter.subs.filter(id => SUB(id));
-  history.replaceState({ view: 'list' }, '');
+  const q = new URLSearchParams(location.search);
+  const chiaSe = q.has('chia-se') ? [q.get('title'), q.get('text'), q.get('url')].filter(Boolean).join('\n') : '';
+  history.replaceState({ view: 'list' }, '', chiaSe ? location.pathname : undefined);
   await ve();
   navigator.storage?.persist?.();
   dongBo();
+  docViTriCho();
+  if (chiaSe) nhanChiaSe(chiaSe);
   const dev = ['localhost', '127.0.0.1'].includes(location.hostname) && !location.search.includes('sw=1');
   if ('serviceWorker' in navigator && !dev) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

@@ -15,10 +15,10 @@ input,textarea,select{font:inherit;color:inherit}
 .p-xanh{background:#E2F1E7;color:var(--xanh)}.p-vang{background:#FFF0C7;color:#87600A}.p-xam{background:#ECE6EF;color:var(--xam)}.p-luu{background:#E9E3D6;color:#6B5A3A}.p-do{background:#FBE3DF;color:var(--son)}
 
 /* tab */
-.tabs{position:sticky;z-index:19;background:var(--giay);display:flex;border-bottom:1.5px solid var(--vien);padding:0 6px}
-.tabs button{flex:1;text-align:center;font-size:12.5px;font-weight:700;padding:11px 2px 9px;color:var(--xam);position:relative;white-space:nowrap;border-bottom:3px solid transparent;margin-bottom:-1.5px}
+.tabs{position:sticky;z-index:19;background:var(--giay);display:flex;border-bottom:1.5px solid var(--vien);padding:0 2px}
+.tabs button{flex:1 1 auto;text-align:center;font-size:12.5px;font-weight:700;padding:11px 4px 9px;color:var(--xam);position:relative;white-space:nowrap;border-bottom:3px solid transparent;margin-bottom:-1.5px}
 .tabs button.on{color:var(--tim);border-bottom-color:var(--tim)}
-.tabs button.thieu::after{content:"";position:absolute;top:8px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--son)}
+.tabs button.thieu::after{content:"";position:absolute;top:7px;right:0;width:7px;height:7px;border-radius:50%;background:var(--son)}
 
 .than{padding:6px 14px 18px;display:flex;flex-direction:column;gap:12px}
 .than.co-day{padding-bottom:150px}
@@ -67,7 +67,9 @@ select.o{appearance:none;-webkit-appearance:none;background:#FFFDF9 url("data:im
 .gps b{display:block;font-size:14.5px;color:var(--xanh)}
 .gps.chua{border-color:#EBCFC9;background:#FBF1EE}
 .gps.chua b{color:var(--son)}
-.gps .n{display:flex;gap:8px;margin-top:8px}.gps .n .nut{flex:1;min-height:38px;font-size:13px}
+.gps .n{display:flex;gap:8px;margin-top:8px}
+.gps .dan-vt{width:100%;margin-top:8px;min-height:38px;font-size:13px}
+.cho-vt{margin-top:6px;font-size:12.5px;color:#87600A;font-weight:600}.gps .n .nut{flex:1;min-height:38px;font-size:13px}
 
 .nut{display:flex;align-items:center;justify-content:center;gap:6px;min-height:42px;border-radius:11px;font-size:14px;font-weight:700;padding:0 12px;text-decoration:none;color:inherit}
 .n1{background:var(--tim);color:#fff}.n2{border:1.5px solid var(--tim);color:var(--tim);background:#fff}.n3{border:1.5px solid var(--vien);background:#fff}
